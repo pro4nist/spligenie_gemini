@@ -1,0 +1,231 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+  <title>Орбитальное Сближение — 3D Симулятор</title>
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <div id="app">
+    <canvas id="spaceCanvas"></canvas>
+
+    <!-- Верхняя панель статуса и миссии -->
+    <header class="hud-top">
+      <div class="mission-badge">
+        <span class="badge-label">МИССИЯ</span>
+        <select id="missionSelect" aria-label="Выбор миссии">
+          <option value="0">1. Базовая стыковка (МКС)</option>
+          <option value="1">2. Перехват с фазированием</option>
+          <option value="2">3. Боковой увод и коррекция</option>
+          <option value="3">4. Дефицит топлива (Хардкор)</option>
+        </select>
+      </div>
+
+      <div class="hud-stats">
+        <div class="stat-pill">
+          <span class="stat-title">ФАЗА</span>
+          <span id="phaseDisplay" class="stat-val accent">ОЖИДАНИЕ</span>
+        </div>
+        <div class="stat-pill">
+          <span class="stat-title">ДИСТАНЦИЯ</span>
+          <span id="distDisplay" class="stat-val">0.0 м</span>
+        </div>
+        <div class="stat-pill">
+          <span class="stat-title">ОТН. СКОРОСТЬ</span>
+          <span id="velDisplay" class="stat-val">0.00 м/с</span>
+        </div>
+        <div class="stat-pill">
+          <span class="stat-title">ТОПЛИВО (ΔV)</span>
+          <span id="fuelDisplay" class="stat-val ok">100%</span>
+        </div>
+      </div>
+
+      <div class="sim-controls">
+        <button id="btnStart" class="btn primary">▶ Пуск</button>
+        <button id="btnPause" class="btn secondary" disabled>❚❚ Пауза</button>
+        <button id="btnReset" class="btn secondary">↺ Сброс</button>
+        <select id="timeScale" aria-label="Ускорение времени">
+          <option value="1">1x</option>
+          <option value="5">5x</option>
+          <option value="15" selected>15x</option>
+          <option value="40">40x</option>
+        </select>
+      </div>
+    </header>
+
+    <!-- Боковая / Всплывающая панель параметров -->
+    <aside id="panelParams" class="floating-panel left-panel">
+      <div class="panel-header">
+        <h2>План манёвров и параметры</h2>
+        <button class="close-modal" data-close="panelParams" aria-label="Закрыть">✕</button>
+      </div>
+      <div class="panel-body">
+        <div class="control-group">
+          <h3>Начальные условия (ЛВЛГ)</h3>
+          <p class="hint">Относительные координаты цели: X (вдоль орбиты), Y (радиально), Z (бинормаль)</p>
+          <div class="grid-3">
+            <label>ΔX (м)
+              <input type="number" id="initX" value="-600" step="50" min="-3000" max="3000">
+            </label>
+            <label>ΔY (м)
+              <input type="number" id="initY" value="-180" step="20" min="-1500" max="1500">
+            </label>
+            <label>ΔZ (м)
+              <input type="number" id="initZ" value="90" step="10" min="-1000" max="1000">
+            </label>
+          </div>
+          <label class="range-label">
+            <span>Запас топлива ΔV (м/с): <strong id="maxDvLabel">35</strong></span>
+            <input type="range" id="maxDv" min="10" max="80" value="35">
+          </label>
+        </div>
+
+        <div class="control-group">
+          <h3>1. Изменение орбиты (Фазирующий импульс)</h3>
+          <div class="grid-2">
+            <label>ΔVx (м/с)
+              <input type="number" id="burn1X" value="0.45" step="0.05" min="-5" max="5">
+            </label>
+            <label>ΔVy (м/с)
+              <input type="number" id="burn1Y" value="0.35" step="0.05" min="-5" max="5">
+            </label>
+          </div>
+          <button id="btnAutoCalc" class="btn ghost small">✦ Авторасчёт импульса сближения</button>
+        </div>
+
+        <div class="control-group">
+          <h3>2. Серия коррекций траектории</h3>
+          <div class="grid-2">
+            <label>Число коррекций
+              <input type="number" id="corrCount" value="3" min="0" max="6">
+            </label>
+            <label>Интервал (сек)
+              <input type="number" id="corrInterval" value="120" min="30" max="400" step="10">
+            </label>
+          </div>
+          <label class="range-label">
+            <span>Точность наведения: <strong id="corrGainLabel">85%</strong></span>
+            <input type="range" id="corrGain" min="30" max="100" value="85">
+          </label>
+        </div>
+
+        <div class="control-group">
+          <h3>3. Финальное сближение и стыковка</h3>
+          <div class="grid-2">
+            <label>Дист. торможения (м)
+              <input type="number" id="finalDist" value="80" min="20" max="250" step="10">
+            </label>
+            <label>Скорость касания (м/с)
+              <input type="number" id="dockSpeed" value="0.25" min="0.05" max="1.5" step="0.05">
+            </label>
+          </div>
+          <label class="checkbox-label">
+            <input type="checkbox" id="manualThrusters" checked>
+            Ручное подруливание (WASD / QE или экранные кнопки)
+          </label>
+        </div>
+      </div>
+    </aside>
+
+    <!-- Боковая / Всплывающая панель телеметрии -->
+    <aside id="panelTelemetry" class="floating-panel right-panel">
+      <div class="panel-header">
+        <h2>Относительная телеметрия</h2>
+        <button class="close-modal" data-close="panelTelemetry" aria-label="Закрыть">✕</button>
+      </div>
+      <div class="panel-body">
+        <div class="telemetry-grid">
+          <div class="t-box">
+            <span>Координата X (вдоль)</span>
+            <strong id="telX">-600.0 м</strong>
+          </div>
+          <div class="t-box">
+            <span>Координата Y (радиус)</span>
+            <strong id="telY">-180.0 м</strong>
+          </div>
+          <div class="t-box">
+            <span>Координата Z (боковая)</span>
+            <strong id="telZ">90.0 м</strong>
+          </div>
+          <div class="t-box">
+            <span>Время полёта</span>
+            <strong id="telTime">00:00</strong>
+          </div>
+          <div class="t-box">
+            <span>Проведено коррекций</span>
+            <strong id="telCorr">0 / 3</strong>
+          </div>
+          <div class="t-box">
+            <span>Отклонение от оси</span>
+            <strong id="telAlign">0.0°</strong>
+          </div>
+        </div>
+
+        <div class="camera-bar">
+          <span>Ракурс 3D камеры:</span>
+          <div class="btn-group">
+            <button class="btn small cam-btn active" data-cam="chase">За кораблём</button>
+            <button class="btn small cam-btn" data-cam="target">От цели</button>
+            <button class="btn small cam-btn" data-cam="side">Сбоку (XY)</button>
+          </div>
+        </div>
+
+        <div class="log-box">
+          <h3>Бортовой журнал</h3>
+          <ul id="eventLog"></ul>
+        </div>
+      </div>
+    </aside>
+
+    <!-- Ручные двигатели коррекции (игровой элемент) -->
+    <div id="manualPad" class="manual-pad">
+      <div class="pad-title">РУЧНАЯ КОРРЕКЦИЯ (ΔV)</div>
+      <div class="pad-grid">
+        <button data-thrust="0,1,0" title="Вверх (+Y)">▲ Y+</button>
+        <button data-thrust="1,0,0" title="Вперёд (+X)">▶ X+</button>
+        <button data-thrust="0,0,1" title="Вправо (+Z)">↻ Z+</button>
+        <button data-thrust="0,-1,0" title="Вниз (-Y)">▼ Y-</button>
+        <button data-thrust="-1,0,0" title="Назад (-X)">◀ X-</button>
+        <button data-thrust="0,0,-1" title="Влево (-Z)">↺ Z-</button>
+      </div>
+    </div>
+
+    <!-- Нижняя панель навигации для мобильных устройств -->
+    <nav class="mobile-dock">
+      <button class="dock-btn" data-target="panelParams">⚙ Параметры</button>
+      <button class="dock-btn" data-target="panelTelemetry">📊 Телеметрия</button>
+      <button id="btnMobileManual" class="dock-btn">🕹 Руль</button>
+      <button id="btnMobileResult" class="dock-btn hidden">🏆 Итог</button>
+    </nav>
+
+    <!-- Модальное окно итогов моделирования -->
+    <div id="resultModal" class="modal-backdrop hidden">
+      <div class="modal-card">
+        <div class="modal-header">
+          <h2 id="resTitle">Итог моделирования</h2>
+          <button id="closeResult" class="close-modal">✕</button>
+        </div>
+        <div class="modal-body">
+          <div id="resBadge" class="result-banner success">СТЫКОВКА УСПЕШНА</div>
+          <p id="resSummary" class="res-desc"></p>
+
+          <div class="score-row">
+            <span>Итоговый рейтинг пилота:</span>
+            <strong id="resScore">0 / 1000</strong>
+          </div>
+
+          <h3>Критерии оценки миссии</h3>
+          <ul id="criteriaList" class="criteria-list"></ul>
+        </div>
+        <div class="modal-footer">
+          <button id="btnRetryModal" class="btn secondary">Изменить параметры</button>
+          <button id="btnNextMission" class="btn primary">Следующая миссия ➔</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <script src="script.js"></script>
+</body>
+</html>
